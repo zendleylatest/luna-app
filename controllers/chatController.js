@@ -794,7 +794,13 @@ const LINKED_ELSEWHERE_MESSAGE =
  * Returns another app user that currently holds an active subscription for
  * the same Google purchase token, or the same Amazon account, or null.
  */
-async function findOtherActiveOwner({ userId, platform, purchaseToken, storeUserId }) {
+async function findOtherActiveOwner({
+  userId,
+  platform,
+  purchaseToken,
+  storeUserId,
+  originalTransactionId,
+}) {
   const stillActive = {
     isPro: true,
     $or: [
@@ -805,6 +811,12 @@ async function findOtherActiveOwner({ userId, platform, purchaseToken, storeUser
   };
   const identity = [];
   if (purchaseToken) identity.push({ "subscription.purchaseToken": purchaseToken });
+  // Apple gives every renewal a new transaction id, so the purchase token alone
+  // misses the same subscription later. originalTransactionId stays the same
+  // for the whole life of one Apple subscription.
+  if (originalTransactionId) {
+    identity.push({ "subscription.originalTransactionId": originalTransactionId });
+  }
   if (platform === "amazon" && storeUserId) {
     identity.push({
       "subscription.platform": "amazon",
@@ -879,11 +891,14 @@ async function handleVerifyIapPurchase(req, res) {
       });
     }
 
+    const storeOriginalTransactionId =
+      verification?.payload?.originalTransactionId || null;
     const otherOwner = await findOtherActiveOwner({
       userId: user._id,
       platform,
       purchaseToken,
       storeUserId,
+      originalTransactionId: storeOriginalTransactionId,
     });
     if (otherOwner) {
       return res.status(409).json({
@@ -899,7 +914,7 @@ async function handleVerifyIapPurchase(req, res) {
       productId,
       purchaseToken,
       storeUserId: storeUserId || null,
-      originalTransactionId: transactionId || null,
+      originalTransactionId: storeOriginalTransactionId || transactionId || null,
       status: "inactive",
       expiresAt: null,
       source: "pending",
