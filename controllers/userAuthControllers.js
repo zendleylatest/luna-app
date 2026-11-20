@@ -536,6 +536,28 @@ async function handleUserSignUp(req, res) {
       return res.status(400).json({ error: "Android device identity does not match its hash" });
     }
     const hashed = await bcrypt.hash(body.password, 10);
+
+    // Resume an unverified sign-up for this email (see checkUserExistsByEmail):
+    // take the newly typed name and password, and send a fresh code.
+    if (req.unverifiedUser) {
+      const pending = req.unverifiedUser;
+      pending.name = body.name;
+      pending.password = hashed;
+      await pending.save();
+      const sent = await issueFreshOtp(pending);
+      // A cooldown refusal is fine: the previous code is still valid and the
+      // OTP screen has a Resend button. A real send failure is not.
+      if (!sent.ok && sent.status !== 429) {
+        return res.status(sent.status || 500).json({ error: sent.error || OTP_SEND_FAILED });
+      }
+      logAuthUser("[user signup resumed]", pending);
+      return res.status(201).json({
+        message: "User created. OTP sent to email.",
+        userId: pending._id,
+        success: SIGNED_UP,
+      });
+    }
+
     const otp = Math.floor(100000 + Math.random() * 900000).toString();
 
     const result = await User.create({

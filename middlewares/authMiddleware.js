@@ -56,6 +56,18 @@ async function checkUserExistsByEmail(req, res, next) {
 
   const user = await User.findOne({ email: email.trim().toLowerCase() });
   if (user) {
+    // An earlier sign-up that never entered its code must not block the email
+    // forever: nobody owns the address yet, so let sign-up resume that record.
+    // (Verified accounts, guests and pending guest bindings still get 409.)
+    const abandonedSignup =
+      user.emailVerified === false &&
+      !user.isGuest &&
+      !user.pendingBinding?.otp &&
+      Boolean(user.password);
+    if (abandonedSignup) {
+      req.unverifiedUser = user;
+      return next();
+    }
     if (req.file) {
       const filePath = path.join(__dirname, "..", "uploads", req.file.filename);
       try {
