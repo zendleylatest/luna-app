@@ -1,5 +1,6 @@
 const mongoose = require("mongoose");
 const OpenAI = require("openai");
+const { appendSources } = require("../services/medicalSources");
 const ChatSession = require("../models/chatModel");
 const ChatUsage = require("../models/chatUsageModel");
 const User = require("../models/usersModel");
@@ -47,7 +48,8 @@ Help users understand cycle days, phases, period predictions, fertile windows, o
 Safety rules:
 - Do not diagnose, prescribe, or present cycle predictions as certainty.
 - If symptoms are severe, sudden, unusual, persistent, pregnancy-related, or worrying, recommend contacting a qualified clinician.
-- Keep answers concise, practical, and supportive. Use 1–3 short paragraphs unless the user asks for more detail.`;
+- Keep answers concise, practical, and supportive. Use 1–3 short paragraphs unless the user asks for more detail.
+- Never write URLs, links, or invent references; the app adds verified sources (NHS, MedlinePlus, WHO) itself. Mention medicines only as general, commonly used over-the-counter options and tell the user to follow the label or ask a pharmacist or doctor.`;
 
   const lunaGuidance = `Important Luna context rules:
 - The app may provide saved cycle data in the context block. Treat it as user-provided app data for this conversation.
@@ -346,7 +348,9 @@ async function callOpenAI(messages, deviceContext) {
     max_tokens: 1024,
   });
   
-  const reply = completion.choices?.[0]?.message?.content?.trim() || "";
+  const rawReply = completion.choices?.[0]?.message?.content?.trim() || "";
+  const lastUser = [...messages].reverse().find((m) => m.role === "user");
+  const reply = appendSources(rawReply, lastUser?.content || "");
   const usage = {
     promptTokens: Number(completion?.usage?.prompt_tokens) || 0,
     completionTokens: Number(completion?.usage?.completion_tokens) || 0,
